@@ -233,7 +233,7 @@
   }
 
   function hud(idle) {
-    var w = 340, h = 200, handOn = cam.on && cam.lm && performance.now() - cam.last < 500;
+    var w = 340, h = 200, handOn = cam.on && cam.lm && performance.now() - cam.last < 500, faceOn = cam.on && cam.face && performance.now() - cam.faceLast < 500;
     bx.fillStyle = '#0d0809'; bx.fillRect(0, 0, w, h); drawCam(w, h);
     bx.strokeStyle = '#2a1a1c'; bx.lineWidth = 1;
     for (var i = 1; i < 4; i++) { bx.beginPath(); bx.moveTo(i * w / 4, 0); bx.lineTo(i * w / 4, h); bx.moveTo(0, i * h / 4); bx.lineTo(w, i * h / 4); bx.stroke(); }
@@ -241,21 +241,23 @@
     var gxp = (W / 2 + gx * W * 0.4) / W * w, gyp = (H / 2 + gy * H * 0.4) / H * h;
     bx.strokeStyle = '#ff3b3b'; bx.strokeRect(w * 0.1, h * 0.1, w * 0.8, h * 0.8);
     bx.beginPath(); bx.moveTo(gxp, 0); bx.lineTo(gxp, h); bx.moveTo(0, gyp); bx.lineTo(w, gyp); bx.strokeStyle = 'rgba(255,59,59,.4)'; bx.stroke();
-    if (!handOn) { bx.fillStyle = '#fff'; bx.beginPath(); bx.arc(px, py, 6, 0, 6.283); bx.fill(); }
+    if (!handOn && !faceOn) { bx.fillStyle = '#fff'; bx.beginPath(); bx.arc(px, py, 6, 0, 6.283); bx.fill(); }
     document.getElementById('stt').textContent = idle ? 'Idle · looking around' : 'Tracking cursor';
     document.getElementById('v1').textContent = Math.round(idle ? W / 2 + gx * W * 0.4 : cxp) + ', ' + Math.round(idle ? H / 2 + gy * H * 0.4 : cyp);
     document.getElementById('v2').textContent = gx.toFixed(2) + ', ' + gy.toFixed(2);
     document.getElementById('v3').textContent = pup.toFixed(2);
     document.getElementById('v4').textContent = fps.toFixed(0) + ' fps';
     if (cam.on) {
-      document.getElementById('stt').textContent = handOn ? 'Tracking palm' : 'Waiting for hand';
+      document.getElementById('stt').textContent = handOn ? 'Tracking palm' : faceOn ? 'Tracking face' : 'Waiting for hand / face';
       if (handOn) document.getElementById('v1').textContent = Math.round(cam.px * 640) + ', ' + Math.round(cam.py * 480);
+      else if (faceOn) document.getElementById('v1').textContent = Math.round(cam.fx * 640) + ', ' + Math.round(cam.fy * 480);
     }
   }
 
 
   // ---- hand tracking (MediaPipe Hands) ----
-  var cam = { on: false, lm: null, last: 0, px: 0.5, py: 0.5, video: null, stream: null, hands: null };
+  var cam = { on: false, lm: null, last: 0, px: 0.5, py: 0.5, video: null, stream: null, hands: null, face: null, faceLast: 0, fx: 0.5, fy: 0.5, faceDet: null };
+  var FACE_URL = 'https://cdn.jsdelivr.net/npm/@mediapipe/face_detection@0.4.1646425229/';
   var CONN = [[0,1],[1,2],[2,3],[3,4],[0,5],[5,6],[6,7],[7,8],[5,9],[9,10],[10,11],[11,12],[9,13],[13,14],[14,15],[15,16],[13,17],[17,18],[18,19],[19,20],[0,17]];
   var PALM = [0, 1, 5, 9, 13, 17], HANDS_URL = 'https://cdn.jsdelivr.net/npm/@mediapipe/hands@0.4.1675469240/';
   var camBtn = document.getElementById('cam');
@@ -264,6 +266,8 @@
     cam.on = false; cam.lm = null;
     if (cam.stream) cam.stream.getTracks().forEach(function (t) { t.stop(); });
     try { cam.hands && cam.hands.close(); } catch (e) {}
+    try { cam.faceDet && cam.faceDet.close(); } catch (e) {}
+    cam.faceDet = null; cam.face = null;
     cam.stream = null; cam.hands = null; camBtn.textContent = '📷 تفعيل الكاميرا (تتبع اليد)';
   }
   function onHand(res) {
@@ -288,10 +292,19 @@
       var hands = new window.Hands({ locateFile: function (f) { return HANDS_URL + f; } });
       hands.setOptions({ maxNumHands: 1, modelComplexity: 0, minDetectionConfidence: 0.6, minTrackingConfidence: 0.5 });
       hands.onResults(onHand);
+      try {
+        if (!window.FaceDetection) await loadScript(FACE_URL + 'face_detection.js');
+        var fd = new window.FaceDetection({ locateFile: function (f) { return FACE_URL + f; } });
+        fd.setOptions({ model: 'short', minDetectionConfidence: 0.5 }); fd.onResults(onFace); cam.faceDet = fd;
+      } catch (e) { cam.faceDet = null; }
       cam.video = v; cam.stream = stream; cam.hands = hands; cam.on = true; camBtn.textContent = '⏹ إيقاف الكاميرا';
       (async function loop() {
+        var n = 0;
         while (cam.on) {
-          if (v.readyState >= 2) { try { await hands.send({ image: v }); } catch (e) {} }
+          if (v.readyState >= 2) {
+            try { await hands.send({ image: v }); } catch (e) {}
+            if (cam.faceDet && cam.on && (n++ % 2 === 0 || performance.now() - cam.last > 500)) { try { await cam.faceDet.send({ image: v }); } catch (e) {} }
+          }
           await new Promise(function (r) { requestAnimationFrame(r); });
         }
       })();
@@ -305,6 +318,18 @@
         : n === 'NotFoundError' ? 'مفيش كاميرا متاحة' : 'تعذّر تشغيل الكاميرا — جرّب تاني';
     }
   }
+  function onFace(res) {
+    if (!res.detections || !res.detections.length) { cam.face = null; return; }
+    var d = res.detections[0], bb = d.boundingBox || {}, xc = bb.xCenter, yc = bb.yCenter, bw = bb.width || 0.2, bh = bb.height || 0.25;
+    if (xc === undefined && d.landmarks && d.landmarks[2]) { xc = d.landmarks[2].x; yc = d.landmarks[2].y; }
+    if (xc === undefined) return;
+    cam.face = { xc: xc, yc: yc, w: bw, h: bh }; cam.faceLast = performance.now();
+    cam.fx += ((1 - xc) - cam.fx) * 0.5; cam.fy += (yc - cam.fy) * 0.5;
+    if (performance.now() - cam.last > 500) {
+      tx = Math.max(-1, Math.min(1, (cam.fx - 0.5) * 3)); ty = Math.max(-1, Math.min(1, (cam.fy - 0.5) * 3));
+      lastMove = cam.faceLast; outside = false; document.getElementById('hint').style.opacity = 0;
+    }
+  }
   camBtn.addEventListener('click', toggleCam);
   setTimeout(function () { if (!cam.on) toggleCam(); }, 400); // ask for camera on load
   function drawCam(w, h) {
@@ -312,6 +337,10 @@
     var vw = v.videoWidth, vh = v.videoHeight, sc = Math.max(w / vw, h / vh), dx = (w - vw * sc) / 2, dy = (h - vh * sc) / 2;
     bx.save(); try { bx.filter = 'grayscale(1) contrast(1.3) brightness(.7)'; } catch (e) {}
     bx.translate(w, 0); bx.scale(-1, 1); bx.drawImage(v, dx, dy, vw * sc, vh * sc); bx.restore();
+    if (cam.face && performance.now() - cam.faceLast < 500) {
+      var f = cam.face; bx.strokeStyle = 'rgba(255,255,255,.8)'; bx.lineWidth = 1.5;
+      bx.strokeRect(w - ((f.xc + f.w / 2) * vw * sc + dx), (f.yc - f.h / 2) * vh * sc + dy, f.w * vw * sc, f.h * vh * sc);
+    }
     if (!cam.lm) return;
     var P = function (l) { return [w - (l.x * vw * sc + dx), l.y * vh * sc + dy]; };
     bx.strokeStyle = 'rgba(255,255,255,.75)'; bx.lineWidth = 1.5;
