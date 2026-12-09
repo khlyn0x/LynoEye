@@ -41,15 +41,15 @@
   var cv = document.getElementById('c'), ctx = cv.getContext('2d');
   var off = document.createElement('canvas'), o = off.getContext('2d', { willReadFrequently: true });
   var bx = document.getElementById('box').getContext('2d');
-  var W, H, dpr, cw, ch, cols, rows, RAMP = ' .,:;+*#%@';
+  var atlas = {}, W, H, dpr, cw, ch, cols, rows, RAMP = ' .,:;+*#%@';
 
   function resize() {
     dpr = Math.min(window.devicePixelRatio || 1, 2);
     W = cv.clientWidth; H = cv.clientHeight;
     cv.width = W * dpr; cv.height = H * dpr;
-    cw = Math.max(5, Math.min(9, W / 120)); ch = cw * 1.6;
+    cw = Math.max(3.8, Math.min(6.5, W / 210)); ch = cw * 1.5;
     cols = Math.floor(W / cw); rows = Math.floor(H / ch);
-    off.width = cols; off.height = rows;
+    off.width = cols; off.height = rows; atlas = {};
   }
   window.addEventListener('resize', resize); resize();
 
@@ -92,103 +92,202 @@
   window.addEventListener('pointerdown', function (e) { press = 1; point(e); });
   window.addEventListener('pointerup', function () { press = 0; });
 
-  function eyePath(ex, ey, a, b, op) {
-    o.beginPath(); o.moveTo(ex - a, ey);
-    o.quadraticCurveTo(ex, ey - 2 * b * op, ex + a, ey);
-    o.quadraticCurveTo(ex, ey + 2 * b * op, ex - a, ey); o.closePath();
+  // lid curves: [c1x, c1y, c2x, c2y] in units of (a, b)
+  var UP = [-0.6, -1.1, 0.34, -1.3], LOW = [-0.46, 0.8, 0.5, 0.98], SHUT = [-0.5, 0.4, 0.45, 0.46];
+  var IN = 0.08, OUT = -0.14;   // inner / outer corner height
+  function lid(k, u) {
+    var a = geo.a, b = geo.b, v = 1 - u, A = v * v * v, B = 3 * v * v * u, C = 3 * v * u * u, D = u * u * u;
+    var y1 = SHUT[1] + (k[1] - SHUT[1]) * open, y2 = SHUT[3] + (k[3] - SHUT[3]) * open;
+    return { x: geo.ex + a * (-A + B * k[0] + C * k[2] + D), y: geo.ey + b * (A * IN + B * y1 + C * y2 + D * OUT) };
+  }
+  function curve(k, dy, move) {
+    for (var i = 0; i <= 40; i++) { var p = lid(k, i / 40); i || !move ? o.lineTo(p.x, p.y + dy) : o.moveTo(p.x, p.y + dy); }
+  }
+  function eyePath() {
+    o.beginPath(); curve(UP, 0, true);
+    for (var i = 40; i >= 0; i--) { var p = lid(LOW, i / 40); o.lineTo(p.x, p.y); }
+    o.closePath();
+  }
+  function rnd(n) { var x = Math.sin(n * 127.1) * 43758.5453; return x - Math.floor(x); }
+
+  // iris texture, painted once
+  var iris = document.createElement('canvas'); iris.width = iris.height = 512;
+  (function () {
+    var c = iris.getContext('2d'), R = 256, i;
+    c.translate(R, R);
+    var g = c.createRadialGradient(0, 0, 40, 0, 0, R);
+    g.addColorStop(0, '#ffb04a'); g.addColorStop(0.28, '#ff4a26'); g.addColorStop(0.62, '#cc101c'); g.addColorStop(1, '#4c030a');
+    c.fillStyle = g; c.beginPath(); c.arc(0, 0, R, 0, 6.283); c.fill(); c.clip();
+    c.lineCap = 'round';
+    for (i = 0; i < 260; i++) {           // fibres
+      var t = i / 260 * 6.283, r0 = 60 + Math.random() * 60, r1 = r0 + 50 + Math.random() * 130, bend = (Math.random() - 0.5) * 0.16;
+      c.strokeStyle = Math.random() < 0.5 ? 'rgba(255,' + (90 + Math.random() * 120 | 0) + ',70,' + (0.2 + Math.random() * 0.55) + ')' : 'rgba(40,0,5,' + (0.25 + Math.random() * 0.5) + ')';
+      c.lineWidth = 2 + Math.random() * 6; c.beginPath(); c.moveTo(Math.cos(t) * r0, Math.sin(t) * r0);
+      c.quadraticCurveTo(Math.cos(t + bend) * (r0 + r1) / 2, Math.sin(t + bend) * (r0 + r1) / 2, Math.cos(t - bend * 0.4) * r1, Math.sin(t - bend * 0.4) * r1); c.stroke();
+    }
+    for (i = 0; i < 14; i++) {            // bright spokes
+      var s = i / 14 * 6.283 + Math.random() * 0.25;
+      c.strokeStyle = 'rgba(255,150,100,0.55)'; c.lineWidth = 9; c.beginPath();
+      c.moveTo(Math.cos(s) * 100, Math.sin(s) * 100); c.lineTo(Math.cos(s) * (180 + (i % 2) * 45), Math.sin(s) * (180 + (i % 2) * 45)); c.stroke();
+    }
+    c.strokeStyle = 'rgba(255,190,90,0.8)'; c.lineWidth = 9; c.beginPath(); // collarette
+    for (i = 0; i <= 48; i++) { var q = i / 48 * 6.283, rr = 120 + (i % 2) * 16; i ? c.lineTo(Math.cos(q) * rr, Math.sin(q) * rr) : c.moveTo(rr, 0); }
+    c.stroke();
+    var lg = c.createRadialGradient(0, 0, R * 0.78, 0, 0, R);   // limbal ring
+    lg.addColorStop(0, 'rgba(20,0,3,0)'); lg.addColorStop(0.7, 'rgba(20,0,3,0.85)'); lg.addColorStop(1, '#140103');
+    c.fillStyle = lg; c.fillRect(-R, -R, R * 2, R * 2);
+  })();
+
+  function glow(x, y, rx, ry, inner, outer) {
+    o.save(); o.translate(x, y); o.scale(rx, ry);
+    var g = o.createRadialGradient(0, 0, 0, 0, 0, 1); g.addColorStop(0, inner); g.addColorStop(1, outer);
+    o.fillStyle = g; o.beginPath(); o.arc(0, 0, 1, 0, 6.283); o.fill(); o.restore();
+  }
+
+  // tapered, curled lash
+  function lash(p, dx, dy, len, w, bend, col) {
+    var mx = p.x + dx * len * 0.55, my = p.y + dy * len * 0.55, ex = p.x + dx * len + bend * len * 0.4, ey = p.y + dy * len - Math.abs(bend) * len * 0.15;
+    o.fillStyle = col; o.beginPath(); o.moveTo(p.x - w, p.y);
+    o.quadraticCurveTo(mx - w * 0.5, my, ex, ey); o.quadraticCurveTo(mx + w * 0.5, my, p.x + w, p.y); o.fill();
+  }
+  function lashes(k, n, dir, len, col, seed) {
+    var b = geo.b;
+    for (var i = 0; i < n; i++) {
+      var u = 0.07 + 0.91 * i / (n - 1), p = lid(k, u), side = (u - 0.42) * 1.5;
+      var dy = dir * (dir < 0 ? (open * 2 - 1) : 1);       // upper lashes flip down when shut
+      var L = b * len * (0.45 + 0.75 * Math.sin(Math.PI * Math.min(1, u * 0.85))) * (0.75 + rnd(i + seed) * 0.5);
+      lash(p, side * 0.75 + (rnd(i * 3 + seed) - 0.5) * 0.25, dy, L, b * 0.03, side * 0.45, col);
+    }
+  }
+
+  function drawSkin() {
+    var ex = geo.ex, ey = geo.ey, a = geo.a, b = geo.b;
+    glow(ex, ey, a * 1.35, b * 2.1, 'rgba(120,42,46,0.75)', 'rgba(40,6,10,0)');
+    // upper-lid fold and crease
+    var lift = b * (0.3 + 0.08 * open), i, p, s;
+    o.lineCap = 'round';
+    for (i = 0; i < 40; i++) {
+      var u = 0.04 + i / 40 * 0.92, q = lid(UP, u), r = lid(UP, u + 0.023); s = Math.sin(Math.PI * u);
+      o.strokeStyle = 'rgba(185,92,88,' + (0.55 * s).toFixed(2) + ')'; o.lineWidth = b * 0.13 * s + 1;
+      o.beginPath(); o.moveTo(q.x, q.y - lift * 0.55 * s - b * 0.06); o.lineTo(r.x, r.y - lift * 0.55 * s - b * 0.06); o.stroke();
+      o.strokeStyle = 'rgba(8,0,2,' + (0.95 * s).toFixed(2) + ')'; o.lineWidth = b * 0.07 * s + 1;
+      o.beginPath(); o.moveTo(q.x, q.y - lift * s - b * 0.14); o.lineTo(r.x, r.y - lift * s - b * 0.14); o.stroke();
+    }
+    // brow
+    for (i = 0; i < 110; i++) {
+      var f = i / 109, x = ex - a * 0.98 + a * 2.05 * f, y = ey - b * (1.4 + 0.3 * Math.sin(Math.PI * Math.pow(f, 1.25))) + (rnd(i + 50) - 0.5) * b * 0.2 * (1 - f * 0.6);
+      lash({ x: x, y: y }, 0.8, -0.5 + f * 0.9, b * (0.2 + rnd(i) * 0.16), b * 0.03 * (1 - f * 0.5), 0.25, 'rgba(230,92,90,' + (1 - f * 0.3).toFixed(2) + ')');
+    }
   }
 
   function drawEye(t) {
     o.setTransform(1, 0, 0, 1, 0, 0); o.fillStyle = '#000'; o.fillRect(0, 0, cols, rows);
     o.setTransform(cols / W, 0, 0, rows / H, 0, 0);
-    var ex = W / 2, ey = H / 2, a = W > 700 ? Math.min(W * 0.33, H * 0.75) : Math.min(W * 0.46, H * 0.95), b = a * 0.42, R = b * 0.98;
+    var ex = W / 2, ey = H / 2, a = W > 700 ? Math.min(W * 0.31, H * 0.68) : Math.min(W * 0.46, H * 0.9), b = a * 0.46, R = b * 0.76;
     geo.ex = ex; geo.ey = ey; geo.a = a; geo.b = b;
-    var ix = ex + gx * a * 0.3, iy = ey + gy * b * 0.3 * open, pr = R * 0.4 * pup;
+    var ix = ex + gx * a * 0.3, iy = ey - b * 0.06 + gy * b * 0.28 * open, pr = R * 0.38 * pup, i;
+    drawSkin();
 
-    eyePath(ex, ey, a, b, open); o.save(); o.clip();
-    var g = o.createRadialGradient(ex, ey, a * 0.1, ex, ey, a);
-    g.addColorStop(0, '#f3e2d2'); g.addColorStop(0.65, '#e0c2b2'); g.addColorStop(1, '#7a4a46');
-    o.fillStyle = g; o.fillRect(ex - a, ey - b, a * 2, b * 2);
+    eyePath(); o.save(); o.clip();
+    var g = o.createRadialGradient(ex, ey - b * 0.1, a * 0.1, ex, ey, a * 1.02);   // eyeball
+    g.addColorStop(0, '#fff1e4'); g.addColorStop(0.45, '#e6c9ba'); g.addColorStop(0.8, '#a8706a'); g.addColorStop(1, '#4a1c1e');
+    o.fillStyle = g; o.fillRect(ex - a, ey - b * 1.5, a * 2, b * 3);
 
-    // veins (pulse)
     var pulse = 0.8 + 0.2 * Math.sin(t * 2.2);
     o.lineCap = 'round'; o.lineJoin = 'round';
-    for (var k = 0; k < veins.length; k++) {
-      var v = veins[k]; o.beginPath();
-      for (var j = 0; j < v.pts.length; j++) { var X = ex + v.pts[j][0] * a, Y = ey + v.pts[j][1] * b * open; j ? o.lineTo(X, Y) : o.moveTo(X, Y); }
-      o.strokeStyle = 'rgba(205,25,35,' + (0.85 * pulse).toFixed(2) + ')'; o.lineWidth = v.w * b * 0.05; o.stroke();
+    for (var k = 0; k < veins.length; k++) {      // tapered veins
+      var v = veins[k], n = v.pts.length;
+      o.strokeStyle = 'rgba(185,10,28,' + (0.9 * pulse).toFixed(2) + ')';
+      for (var j = 1; j < n; j++) {
+        o.lineWidth = v.w * b * 0.04 * (1 - 0.75 * j / n);
+        o.beginPath(); o.moveTo(ex + v.pts[j - 1][0] * a, ey + v.pts[j - 1][1] * b); o.lineTo(ex + v.pts[j][0] * a, ey + v.pts[j][1] * b); o.stroke();
+      }
     }
+    // caruncle
+    glow(ex - a * 0.9, ey + b * 0.09, a * 0.13, b * 0.2, '#ff8078', 'rgba(150,20,30,0.2)');
 
-    // iris
-    var ig = o.createRadialGradient(ix, iy, pr, ix, iy, R);
-    ig.addColorStop(0, '#ff3b2e'); ig.addColorStop(0.7, '#d01822'); ig.addColorStop(1, '#8a0a14');
-    o.fillStyle = ig; o.beginPath(); o.arc(ix, iy, R, 0, 6.283); o.fill();
-    o.save(); o.translate(ix, iy); o.rotate(t * 0.03);
-    for (var q = 0; q < wedges.length; q++) {
-      var w = wedges[q], L = R * w.len;
-      o.fillStyle = 'rgba(255,120,85,' + (w.al * 0.6) + ')'; o.beginPath();
-      o.moveTo(Math.cos(w.a - w.hw * 0.4) * pr, Math.sin(w.a - w.hw * 0.4) * pr);
-      o.lineTo(Math.cos(w.a - w.hw) * L, Math.sin(w.a - w.hw) * L);
-      o.lineTo(Math.cos(w.a + w.hw) * L, Math.sin(w.a + w.hw) * L);
-      o.lineTo(Math.cos(w.a + w.hw * 0.4) * pr, Math.sin(w.a + w.hw * 0.4) * pr); o.fill();
-    }
+    glow(ix, iy, R * 1.35, R * 1.35, 'rgba(120,10,20,0.75)', 'rgba(120,10,20,0)');
+    o.save(); o.translate(ix, iy); o.scale(1 - 0.1 * gx * gx, 1 - 0.08 * gy * gy);   // foreshortening
+    o.save(); o.rotate(t * 0.03); o.drawImage(iris, -R, -R, R * 2, R * 2); o.restore();
+    glow(0, 0, pr * 1.45, pr * 1.45, '#000', 'rgba(0,0,0,0)');
+    o.fillStyle = '#000'; o.beginPath(); o.arc(0, 0, pr, 0, 6.283); o.fill();
     o.restore();
-    o.strokeStyle = '#120203'; o.lineWidth = R * 0.1; o.beginPath(); o.arc(ix, iy, R * 0.97, 0, 6.283); o.stroke();
 
-    o.fillStyle = '#000'; o.beginPath(); o.arc(ix, iy, pr, 0, 6.283); o.fill();
-    o.fillStyle = 'rgba(255,235,210,0.9)'; o.beginPath(); o.arc(ix - pr * 0.25, iy - pr * 0.5, pr * 0.14, 0, 6.283); o.fill();
+    // upper-lid shadow on the eyeball
+    o.lineWidth = b * 0.42; o.strokeStyle = 'rgba(15,0,3,0.38)'; o.beginPath(); curve(UP, b * 0.04, true); o.stroke();
+    o.lineWidth = b * 0.2; o.strokeStyle = 'rgba(15,0,3,0.45)'; o.beginPath(); curve(UP, 0, true); o.stroke();
+    // corneal reflections, fixed to the light source
+    var hx = ix - R * 0.34 - gx * R * 0.1, hy = iy - R * 0.3 - gy * R * 0.08;
+    o.fillStyle = '#fff6ee'; o.beginPath(); o.ellipse(hx, hy, R * 0.16, R * 0.12, -0.6, 0, 6.283); o.fill();
+    o.beginPath(); o.arc(ix + R * 0.38, iy + R * 0.3, R * 0.055, 0, 6.283); o.fill();
+    o.strokeStyle = 'rgba(255,200,180,0.5)'; o.lineWidth = R * 0.06; o.beginPath(); o.arc(ix, iy, R * 0.72, 0.5, 1.7); o.stroke();
+    o.restore();
 
-    var sh = o.createLinearGradient(0, ey - b * open, 0, ey + b * open);
-    sh.addColorStop(0, 'rgba(0,0,0,0.8)'); sh.addColorStop(0.3, 'rgba(0,0,0,0)'); sh.addColorStop(0.75, 'rgba(0,0,0,0)'); sh.addColorStop(1, 'rgba(0,0,0,0.6)');
-    o.fillStyle = sh; o.fillRect(ex - a, ey - b, a * 2, b * 2); o.restore();
+    // lid margins
+    o.lineCap = 'round';
+    o.strokeStyle = '#0a0002'; o.lineWidth = b * 0.12; o.beginPath(); curve(UP, -b * 0.03, true); o.stroke();
+    o.strokeStyle = 'rgba(225,70,72,0.95)'; o.lineWidth = b * 0.055; o.beginPath(); curve(LOW, -b * 0.01, true); o.stroke();
+    o.strokeStyle = 'rgba(255,205,195,0.75)'; o.lineWidth = b * 0.016; o.beginPath(); curve(LOW, -b * 0.035, true); o.stroke();
 
-    eyePath(ex, ey, a, b, open); o.strokeStyle = '#000'; o.lineWidth = b * 0.16; o.stroke();
-    // wet red meniscus along the lower lid
-    o.beginPath();
-    for (var u = 0.06; u <= 0.94; u += 0.04) { var mx = ex - a + 2 * a * u, my = lidY(u) - b * 0.11 * open; u < 0.07 ? o.moveTo(mx, my) : o.lineTo(mx, my); }
-    o.strokeStyle = 'rgba(215,28,40,0.85)'; o.lineWidth = b * 0.04; o.stroke();
-    o.strokeStyle = 'rgba(255,190,185,0.45)'; o.lineWidth = b * 0.012; o.translate(0, -b * 0.012); o.stroke(); o.translate(0, b * 0.012);
+    lashes(LOW, 30, 1, 0.24, 'rgba(225,95,95,1)', 7);
+    lashes(UP, 44, -1, 0.5, 'rgba(205,62,70,1)', 11);
+    lashes(UP, 30, -1, 0.4, 'rgba(255,170,158,1)', 23);
     drawTears();
+  }
+
+  // glyph cache: much faster than fillText per cell
+  function glyph(ci, r, g, bl) {
+    var key = ci + ((r >> 4) << 4) + ((g >> 4) << 8) + ((bl >> 4) << 12), s = atlas[key];
+    if (!s) {
+      s = atlas[key] = document.createElement('canvas'); s.width = Math.ceil(cw * 1.4 * dpr); s.height = Math.ceil(ch * dpr);
+      var c = s.getContext('2d');
+      c.font = 'bold ' + (ch * 1.02 * dpr) + 'px ui-monospace, Menlo, Consolas, monospace'; c.textAlign = 'center'; c.textBaseline = 'middle';
+      var col = 'rgb(' + Math.min(255, (r | 15) * 1.15 | 0) + ',' + (g & 240 | 6) + ',' + (bl & 240 | 6) + ')';
+      c.fillStyle = col; c.globalAlpha = 0.3; c.fillRect(s.width / 2 - cw * dpr * 0.5, 0, cw * dpr, s.height);   // soft body behind the glyph
+      c.globalAlpha = 1; c.fillText(RAMP.charAt(ci), s.width / 2, s.height / 2);
+    }
+    return s;
   }
 
   function render(t) {
     var d = o.getImageData(0, 0, cols, rows).data;
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.fillStyle = '#050203'; ctx.fillRect(0, 0, W, H);
-    ctx.font = 'bold ' + Math.round(ch * 0.92) + 'px ui-monospace, Menlo, Consolas, monospace';
+    ctx.font = 'bold ' + Math.round(ch * 0.95) + 'px ui-monospace, Menlo, Consolas, monospace';
     ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
     for (var y = 0; y < rows; y++) for (var x = 0; x < cols; x++) {
       var i = (y * cols + x) * 4, r = d[i], g = d[i + 1], bl = d[i + 2];
       var lum = (0.3 * r + 0.59 * g + 0.11 * bl) / 255, px = x * cw + cw / 2, py = y * ch + ch / 2;
       if (lum < 0.06) {
-        var n = Math.sin(x * 0.19 + t * 0.7) * Math.sin(y * 0.27 - t * 0.5) + Math.sin((x + y) * 0.11 + t * 0.3) + Math.sin(x * 0.05 - y * 0.08 + t * 0.2);
-        if (n > 0.9 && ((x * 7 + y * 13 + Math.floor(t * 4)) % 2 === 0)) {
-          var hot = (x * 31 + y * 17) % 11 === 0;
-          ctx.fillStyle = hot ? 'rgba(255,200,200,0.8)' : 'rgba(200,35,45,' + Math.min(0.9, 0.3 + (n - 0.9) * 0.5).toFixed(2) + ')';
-          ctx.fillText(n > 1.6 ? '%' : n > 1.3 ? '+' : ':', px, py);
+        var qx = (px - geo.ex) / (geo.a * 1.3), qy = (py - geo.ey) / (geo.b * 2.1);
+        if (qx * qx + qy * qy < 1) continue;
+        var n = Math.sin(x * 0.11 + t * 0.7) * Math.sin(y * 0.16 - t * 0.5) + Math.sin((x + y) * 0.065 + t * 0.3) + Math.sin(x * 0.03 - y * 0.047 + t * 0.2);
+        if (n > 1.2 && ((x * 7 + y * 13 + Math.floor(t * 4)) % 3 === 0)) {
+          var hot = (x * 31 + y * 17) % 23 === 0;
+          ctx.fillStyle = hot ? 'rgba(255,200,200,0.6)' : 'rgba(180,30,40,' + Math.min(0.65, 0.2 + (n - 1.2) * 0.4).toFixed(2) + ')';
+          ctx.fillText(n > 1.9 ? '%' : n > 1.6 ? '+' : ':', px, py);
         }
         continue;
       }
-      var ci = Math.min(RAMP.length - 1, Math.floor(lum * (1 + (Math.random() - 0.5) * 0.12) * RAMP.length));
+      // shimmer is stable per cell, so the image does not crawl
+      var ci = Math.min(RAMP.length - 1, Math.floor(Math.pow(lum, 0.75) * RAMP.length + 0.5 * Math.sin(x * 12.9 + y * 78.2 + t * 2)));
       if (ci < 1) continue;
-      ctx.fillStyle = 'rgb(' + Math.min(255, r * 1.15 | 0) + ',' + (g * 0.95 | 0) + ',' + (bl * 0.95 | 0) + ')';
-      ctx.fillText(RAMP.charAt(ci), px, py);
+      ctx.drawImage(glyph(ci, r, g, bl), px - cw * 0.7, py - ch / 2, cw * 1.4, ch);
     }
   }
 
   var clock = 0;
-  function lidY(u) { return geo.ey + 4 * u * (1 - u) * geo.b * open; }
 
   function updateDrips(dt) {
     clock += dt;
     if (open > 0.5 && drips.length < 4 && Math.random() < dt * 0.5) {
       var u = Math.random(); u = Math.random() < 0.4 ? 0.06 + u * 0.2 : 0.12 + u * 0.76;
-      drips.push({ u: u, x: geo.ex - geo.a + 2 * geo.a * u, y: lidY(u), r: geo.b * 0.07 * (0.8 + Math.random() * 0.5),
+      drips.push({ u: u, x: lid(LOW, u).x, y: lid(LOW, u).y, r: geo.b * 0.07 * (0.8 + Math.random() * 0.5),
         g: 0, gs: 1 / (1.8 + Math.random() * 1.8), fall: false, vy: 0, ph: Math.random() * 6, age: 0, trail: [] });
     }
     for (var m = drips.length - 1; m >= 0; m--) {
       var d = drips[m]; d.age += dt;
       if (!d.fall) {
-        d.g = Math.min(1, d.g + dt * d.gs); d.x = geo.ex - geo.a + 2 * geo.a * d.u; d.y = lidY(d.u);
+        d.g = Math.min(1, d.g + dt * d.gs); var lp = lid(LOW, d.u); d.x = lp.x; d.y = lp.y;
         if (d.g >= 1) { d.fall = true; d.age = 0; d.lx = d.x; d.ly = d.y; }
       } else {
         var sp = 18 + 95 * Math.pow(Math.max(0, Math.sin(d.age * 1.3 + d.ph)), 2);
@@ -389,4 +488,3 @@
 </script>
 </body>
 </html>
- 
