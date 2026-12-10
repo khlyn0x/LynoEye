@@ -35,7 +35,7 @@
   <div class="row"><span>Rate</span><span id="v4">-</span></div>
 </div>
 <button id="cam" type="button">📷 تفعيل الكاميرا (وجه + يد)</button>
-<div id="hint">وجهك يحرّك العين · قبضة = تقفل · ☝️ تضيّق الحدقة · ✌️ توسّعها · 3 صوابع = دموع دم · 4 صوابع = غضب</div>
+<div id="hint">وجهك يحرّك العين · قبضة = تقفل · ☝️ تضيّق الحدقة · ✌️ توسّعها · 3 صوابع = دموع دم · 4 صوابع = غضب · 5 = ولا حاجة<br>الإيد التانية: قبضة = تشويش · ☝️ ليزر · ✌️ أزرق · 3 = أخضر · 4 = برق</div>
 <script>
 (function () {
   var cv = document.getElementById('c'), ctx = cv.getContext('2d');
@@ -104,6 +104,7 @@
     var ex = W / 2, ey = H / 2, a = W > 700 ? Math.min(W * 0.33, H * 0.75) : Math.min(W * 0.46, H * 0.95), b = a * 0.42, R = b * 0.98;
     geo.ex = ex; geo.ey = ey; geo.a = a; geo.b = b;
     var ix = ex + gx * a * 0.3, iy = ey + gy * b * 0.3 * open, pr = R * 0.4 * pup;
+    geo.ix = ix; geo.iy = iy;
 
     // soft socket shadow + eyelid creases around the eye
     o.save(); o.translate(ex, ey); o.scale(1, 0.62);
@@ -193,14 +194,14 @@
         var n = Math.sin(x * 0.19 + t * 0.7) * Math.sin(y * 0.27 - t * 0.5) + Math.sin((x + y) * 0.11 + t * 0.3) + Math.sin(x * 0.05 - y * 0.08 + t * 0.2);
         if (n > 0.9 && ((x * 7 + y * 13 + Math.floor(t * 4)) % 2 === 0)) {
           var hot = (x * 31 + y * 17) % 11 === 0;
-          ctx.fillStyle = hot ? 'rgba(255,200,200,0.8)' : 'rgba(200,35,45,' + Math.min(0.9, 0.3 + (n - 0.9) * 0.5).toFixed(2) + ')';
+          ctx.fillStyle = hot ? 'rgba(' + tint(255, 200, 200) + ',0.8)' : 'rgba(' + tint(200, 35, 45) + ',' + Math.min(0.9, 0.3 + (n - 0.9) * 0.5).toFixed(2) + ')';
           ctx.fillText(n > 1.6 ? '%' : n > 1.3 ? '+' : ':', px, py);
         }
         continue;
       }
       var ci = Math.min(RAMP.length - 1, Math.floor(lum * (1 + (Math.random() - 0.5) * 0.12) * RAMP.length));
       if (ci < 1) continue;
-      ctx.fillStyle = 'rgb(' + Math.min(255, r * (1.15 + 0.25 * rage) | 0) + ',' + (g * (0.95 - 0.35 * rage) | 0) + ',' + (bl * (0.95 - 0.35 * rage) | 0) + ')';
+      ctx.fillStyle = 'rgb(' + tint(Math.min(255, r * (1.15 + 0.25 * rage)), g * (0.95 - 0.35 * rage), bl * (0.95 - 0.35 * rage)) + ')';
       ctx.fillText(RAMP.charAt(ci), px, py);
     }
   }
@@ -209,6 +210,51 @@
   function lidY(u) { return geo.ey + 4 * u * (1 - u) * geo.b * open; }
 
   function gesture() { return cam.on && cam.lm && performance.now() - cam.last < 400 ? cam.gesture : null; }
+
+  function altGesture() { return cam.on && cam.alt.lm && performance.now() - cam.alt.last < 400 ? cam.alt.gesture : null; }
+
+  var blue = 0, green = 0;
+  function tint(r, g, b) {
+    var k;
+    if (blue > 0.01) { k = r; r += (b * 0.7 - r) * blue; g += (Math.min(255, g * 0.6 + k * 0.45) - g) * blue; b += (Math.min(255, k * 1.2) - b) * blue; }
+    if (green > 0.01) { k = r; r += (g * 0.8 - r) * green; g += (Math.min(255, k * 1.05) - g) * green; b += (b * 0.5 - b) * green; }
+    return (r | 0) + ',' + (g | 0) + ',' + (b | 0);
+  }
+
+  function aim() { // second hand's index fingertip, in screen space
+    var l = cam.alt.lm[8]; return { x: (1 - l.x) * W, y: l.y * H };
+  }
+  function bolt(x1, y1, x2, y2, spread) {
+    ctx.beginPath(); ctx.moveTo(x1, y1);
+    for (var i = 1; i < 9; i++) ctx.lineTo(x1 + (x2 - x1) * i / 9 + (Math.random() - 0.5) * spread, y1 + (y2 - y1) * i / 9 + (Math.random() - 0.5) * spread);
+    ctx.lineTo(x2, y2);
+    ctx.strokeStyle = 'rgba(90,150,255,.35)'; ctx.lineWidth = 8; ctx.stroke();
+    ctx.strokeStyle = 'rgba(220,240,255,.95)'; ctx.lineWidth = 1.5; ctx.stroke();
+  }
+  function effects() {
+    var g = altGesture(); if (!g) return;
+    ctx.save(); ctx.lineCap = 'round';
+    if (g === 'point' && open > 0.5) {
+      var p = aim(), x = geo.ix, y = geo.iy;
+      [[26, 'rgba(255,20,40,.18)'], [11, 'rgba(255,40,50,.55)'], [3, '#fff1e8']].forEach(function (l) {
+        ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(p.x, p.y); ctx.lineWidth = l[0] * (0.85 + Math.random() * 0.3); ctx.strokeStyle = l[1]; ctx.stroke();
+      });
+      ctx.fillStyle = '#ffd0c0';
+      for (var i = 0; i < 22; i++) { var an = Math.random() * 6.283, d = Math.random() * 45; ctx.fillText('*+%#'.charAt(i % 4), p.x + Math.cos(an) * d, p.y + Math.sin(an) * d); }
+    } else if (g === 'four') {
+      for (var n = 0; n < 6; n++) {
+        var th = Math.random() * 6.283, c = Math.cos(th), sn = Math.sin(th);
+        bolt(geo.ex + c * geo.a * 0.95, geo.ey + sn * geo.b * 0.95, geo.ex + c * geo.a * 1.55, geo.ey + sn * geo.b * 2.4, 34);
+      }
+    } else if (g === 'fist') {
+      for (var k = 0; k < 14; k++) {
+        var sy = Math.random() * H, sh = 4 + Math.random() * 30, dx = (Math.random() - 0.5) * 90;
+        ctx.drawImage(cv, 0, sy * dpr, cv.width, sh * dpr, dx, sy, W, sh);
+        if (k % 4 === 0) { ctx.fillStyle = k % 8 ? 'rgba(0,220,255,.14)' : 'rgba(255,0,60,.16)'; ctx.fillRect(0, sy, W, sh * 0.5); }
+      }
+    }
+    ctx.restore();
+  }
 
   function updateDrips(dt) {
     clock += dt;
@@ -282,21 +328,22 @@
     document.getElementById('v4').textContent = fps.toFixed(0) + ' fps';
     if (cam.on) {
       var gt = handOn ? { fist: 'FIST · eye closed', point: '1 FINGER · pupil narrowed', two: '2 FINGERS · pupil dilated', three: '3 FINGERS · bleeding', four: '4 FINGERS · rage' }[cam.gesture] : null;
-      document.getElementById('stt').textContent = gt || (faceOn ? 'Tracking face' : 'Waiting for face');
+      var at = { fist: 'GLITCH', point: 'LASER', two: 'ICE BLUE', three: 'TOXIC GREEN', four: 'LIGHTNING' }[altGesture()];
+      document.getElementById('stt').textContent = [gt, at && '2nd: ' + at].filter(Boolean).join(' + ') || (faceOn ? 'Tracking face' : 'Waiting for face');
       if (faceOn) document.getElementById('v1').textContent = Math.round(cam.fx * 640) + ', ' + Math.round(cam.fy * 480);
     }
   }
 
 
   // ---- hand tracking (MediaPipe Hands) ----
-  var cam = { on: false, lm: null, last: 0, px: 0.5, py: 0.5, video: null, stream: null, hands: null, face: null, faceLast: 0, fx: 0.5, fy: 0.5, faceDet: null, gesture: null, gCand: null, gCount: 0 };
+  var cam = { on: false, lm: null, last: 0, px: 0.5, py: 0.5, video: null, stream: null, hands: null, face: null, faceLast: 0, fx: 0.5, fy: 0.5, faceDet: null, gesture: null, gCand: null, gCount: 0, alt: { lm: null, last: 0, gesture: null, gCand: null, gCount: 0 } };
   var FACE_URL = 'https://cdn.jsdelivr.net/npm/@mediapipe/face_detection@0.4.1646425229/';
   var CONN = [[0,1],[1,2],[2,3],[3,4],[0,5],[5,6],[6,7],[7,8],[5,9],[9,10],[10,11],[11,12],[9,13],[13,14],[14,15],[15,16],[13,17],[17,18],[18,19],[19,20],[0,17]];
   var PALM = [0, 1, 5, 9, 13, 17], HANDS_URL = 'https://cdn.jsdelivr.net/npm/@mediapipe/hands@0.4.1675469240/';
   var camBtn = document.getElementById('cam');
   function loadScript(src) { return new Promise(function (res, rej) { var el = document.createElement('script'); el.src = src; el.crossOrigin = 'anonymous'; el.onload = res; el.onerror = function () { rej(new Error('load')); }; document.head.appendChild(el); }); }
   function stopCam() {
-    cam.on = false; cam.lm = null;
+    cam.on = false; updateHand(cam, null); updateHand(cam.alt, null);
     if (cam.stream) cam.stream.getTracks().forEach(function (t) { t.stop(); });
     try { cam.hands && cam.hands.close(); } catch (e) {}
     try { cam.faceDet && cam.faceDet.close(); } catch (e) {}
@@ -304,15 +351,24 @@
     cam.stream = null; cam.hands = null; camBtn.textContent = '📷 تفعيل الكاميرا (وجه + يد)';
   }
   function ext(lm, t, p) { var w = lm[0]; return Math.hypot(lm[t].x - w.x, lm[t].y - w.y) > Math.hypot(lm[p].x - w.x, lm[p].y - w.y) * 1.15; }
-  function onHand(res) {
-    if (!res.multiHandLandmarks || !res.multiHandLandmarks.length) { cam.lm = null; cam.gesture = null; cam.gCand = null; cam.gCount = 0; return; }
-    var lm = res.multiHandLandmarks[0], mx = 0, my = 0;
-    PALM.forEach(function (i) { mx += lm[i].x; my += lm[i].y; }); mx /= PALM.length; my /= PALM.length;
-    cam.px = 1 - mx; cam.py = my; cam.lm = lm; cam.last = performance.now();
+  function dist(p, q) { return Math.hypot((p.x - q.x) * 4 / 3, p.y - q.y); }
+  function readGesture(lm) {
     var e = [ext(lm, 8, 6), ext(lm, 12, 10), ext(lm, 16, 14), ext(lm, 20, 18)], n = e.filter(Boolean).length;
-    var g = n === 0 ? 'fist' : n === 1 ? (e[0] ? 'point' : null) : n === 2 ? 'two' : n === 3 ? 'three' : 'four';
-    if (g === cam.gCand) cam.gCount++; else { cam.gCand = g; cam.gCount = 1; }
-    if (cam.gCount >= 2) cam.gesture = g;
+    var thumb = dist(lm[4], lm[17]) > dist(lm[3], lm[17]) * 1.08 && dist(lm[4], lm[5]) > dist(lm[0], lm[9]) * 0.45;
+    if (n === 4) return thumb ? null : 'four';   // open hand (5) does nothing
+    return n === 0 ? 'fist' : n === 1 ? (e[0] ? 'point' : null) : n === 2 ? 'two' : 'three';
+  }
+  function updateHand(h, lm) {
+    if (!lm) { h.lm = null; h.gesture = h.gCand = null; h.gCount = 0; return; }
+    h.lm = lm; h.last = performance.now();
+    var g = readGesture(lm);
+    if (g === h.gCand) h.gCount++; else { h.gCand = g; h.gCount = 1; }
+    if (h.gCount >= 2) h.gesture = g;
+  }
+  function onHand(res) {
+    // mirrored view: the hand on the right of the picture is the main one, the other is the second
+    var list = (res.multiHandLandmarks || []).slice().sort(function (p, q) { return p[9].x - q[9].x; });
+    updateHand(cam, list[0]); updateHand(cam.alt, list[1]);
   }
   async function toggleCam() {
     if (cam.on) { stopCam(); return; }
@@ -324,7 +380,7 @@
       stream = await navigator.mediaDevices.getUserMedia({ video: { width: 640, height: 480, facingMode: 'user' }, audio: false });
       var v = document.createElement('video'); v.playsInline = true; v.muted = true; v.srcObject = stream; await v.play();
       var hands = new window.Hands({ locateFile: function (f) { return HANDS_URL + f; } });
-      hands.setOptions({ maxNumHands: 1, modelComplexity: 0, minDetectionConfidence: 0.6, minTrackingConfidence: 0.5 });
+      hands.setOptions({ maxNumHands: 2, modelComplexity: 0, minDetectionConfidence: 0.6, minTrackingConfidence: 0.5 });
       hands.onResults(onHand);
       try {
         if (!window.FaceDetection) await loadScript(FACE_URL + 'face_detection.js');
@@ -373,13 +429,15 @@
       var f = cam.face; bx.strokeStyle = 'rgba(255,255,255,.8)'; bx.lineWidth = 1.5;
       bx.strokeRect(w - ((f.xc + f.w / 2) * vw * sc + dx), (f.yc - f.h / 2) * vh * sc + dy, f.w * vw * sc, f.h * vh * sc);
     }
-    if (!cam.lm) return;
+    [cam.lm, cam.alt.lm].forEach(function (lm, idx) {
+    if (!lm) return;
     var P = function (l) { return [w - (l.x * vw * sc + dx), l.y * vh * sc + dy]; };
     bx.strokeStyle = 'rgba(255,255,255,.75)'; bx.lineWidth = 1.5;
-    CONN.forEach(function (c) { var a = P(cam.lm[c[0]]), b = P(cam.lm[c[1]]); bx.beginPath(); bx.moveTo(a[0], a[1]); bx.lineTo(b[0], b[1]); bx.stroke(); });
-    bx.fillStyle = '#ff3b3b'; cam.lm.forEach(function (l) { var p = P(l); bx.beginPath(); bx.arc(p[0], p[1], 2.5, 0, 6.283); bx.fill(); });
-    var sx = 0, sy = 0; PALM.forEach(function (i) { var p = P(cam.lm[i]); sx += p[0]; sy += p[1]; });
+    CONN.forEach(function (c) { var a = P(lm[c[0]]), b = P(lm[c[1]]); bx.beginPath(); bx.moveTo(a[0], a[1]); bx.lineTo(b[0], b[1]); bx.stroke(); });
+    bx.fillStyle = idx ? '#4db8ff' : '#ff3b3b'; lm.forEach(function (l) { var p = P(l); bx.beginPath(); bx.arc(p[0], p[1], 2.5, 0, 6.283); bx.fill(); });
+    var sx = 0, sy = 0; PALM.forEach(function (i) { var p = P(lm[i]); sx += p[0]; sy += p[1]; });
     bx.fillStyle = '#fff'; bx.beginPath(); bx.arc(sx / PALM.length, sy / PALM.length, 7, 0, 6.283); bx.fill();
+    });
   }
 
   var t0 = performance.now(), hudT = 0, prev = t0;
@@ -399,6 +457,9 @@
       gtx = look.x + Math.sin(t * 1.7) * 0.02 + Math.sin(t * 4.3) * 0.01; gty = look.y + Math.sin(t * 1.3 + 2) * 0.02;
       k = 0.28; look.pulse *= 0.96;
     }
+    var ag = altGesture();
+    if (ag === 'point') { var ap = aim(); gtx = Math.max(-1, Math.min(1, (ap.x - W / 2) / (W * 0.4))); gty = Math.max(-1, Math.min(1, (ap.y - H / 2) / (H * 0.4))); k = 0.3; }
+    blue += ((ag === 'two' ? 1 : 0) - blue) * 0.15; green += ((ag === 'three' ? 1 : 0) - green) * 0.15;
     gx += (gtx - gx) * k; gy += (gty - gy) * k;
     var near = 1 - Math.min(1, Math.hypot(gx, gy)) * 0.15;
     var gs = gesture();
@@ -415,7 +476,7 @@
     open = (bo * (1 - closeAmt) + 0.04 * closeAmt) * (1 + 0.2 * rage);
     var rx = gx, ry = gy;
     gx += (Math.random() - 0.5) * 0.12 * rage; gy += (Math.random() - 0.5) * 0.12 * rage;
-    updateDrips(dt); drawEye(t); render(t);
+    updateDrips(dt); drawEye(t); render(t); effects();
     gx = rx; gy = ry;
     frames++; if (now - lastFps > 500) { fps = frames * 1000 / (now - lastFps); frames = 0; lastFps = now; }
     if (now - hudT > 80) { hudT = now; hud(idle); }
